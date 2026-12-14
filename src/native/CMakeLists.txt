@@ -12,12 +12,14 @@ if(NOT DEFINED ZENITH_ADBLOCK_LIB)
   message(FATAL_ERROR "ZENITH_ADBLOCK_LIB must point to compiled libzenith_adblock.a / zenith_adblock.lib.")
 endif()
 
+set(USE_SANDBOX OFF CACHE BOOL "Disable CEF Windows sandbox for portable CI builds" FORCE)
+set(CEF_RUNTIME_LIBRARY_FLAG "/MD" CACHE STRING "Match Rust MSVC dynamic CRT (/MD)" FORCE)
+
 set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CEF_ROOT}/cmake")
 find_package(CEF REQUIRED)
 include(cef_variables)
 
 # Build CEF C++ wrapper
-set(USE_SANDBOX OFF CACHE BOOL "Disable CEF Windows/macOS sandbox for portable CI builds" FORCE)
 add_subdirectory(${CEF_LIBCEF_DLL_WRAPPER_PATH} libcef_dll_wrapper)
 
 # Header-only JSON library

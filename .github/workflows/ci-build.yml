@@ -31,7 +31,7 @@ jobs:
       - name: Run unit tests
         run: npm test
 
-      - name: Compile static UI & PDF.js assets (no Node runtime shipped)
+      - name: Compile static UI & PDF.js assets
         run: npm run build:ui
 
       - uses: actions/upload-artifact@v4
@@ -71,21 +71,9 @@ jobs:
             target: x86_64-pc-windows-msvc
             artifact: zenith-adblock-win64
             libfile: native/adblock-ffi/target/x86_64-pc-windows-msvc/release/zenith_adblock.lib
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            artifact: zenith-adblock-macosarm64
-            libfile: native/adblock-ffi/target/aarch64-apple-darwin/release/libzenith_adblock.a
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            artifact: zenith-adblock-macosx64
-            libfile: native/adblock-ffi/target/x86_64-apple-darwin/release/libzenith_adblock.a
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -119,16 +107,6 @@ jobs:
             cef_platform: win64
             adblock_artifact: zenith-adblock-win64
             adblock_lib: zenith_adblock.lib
-          - os: macos-latest
-            cef_platform: macosarm64
-            adblock_artifact: zenith-adblock-macosarm64
-            adblock_lib: libzenith_adblock.a
-            osx_arch: arm64
-          - os: macos-latest
-            cef_platform: macosx64
-            adblock_artifact: zenith-adblock-macosx64
-            adblock_lib: libzenith_adblock.a
-            osx_arch: x86_64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -166,7 +144,7 @@ jobs:
           name: ${{ matrix.adblock_artifact }}
           path: native/adblock-ffi/prebuilt
 
-      - name: Configure & build (Linux)
+      - name: Configure & build (Ubuntu Linux)
         if: matrix.cef_platform == 'linux64'
         run: |
           cmake -S src/native -B build -G Ninja \
@@ -180,25 +158,18 @@ jobs:
         shell: pwsh
         run: |
           cmake -S src/native -B build -A x64 `
+            -DCEF_RUNTIME_LIBRARY_FLAG=/MD `
             -DCEF_ROOT="$PWD/cef_binary" `
             -DZENITH_ADBLOCK_LIB="$PWD/native/adblock-ffi/prebuilt/${{ matrix.adblock_lib }}"
           cmake --build build --config Release --parallel
 
-      - name: Configure & build (macOS)
-        if: startsWith(matrix.cef_platform, 'macos')
-        run: |
-          cmake -S src/native -B build -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_OSX_ARCHITECTURES=${{ matrix.osx_arch }} \
-            -DCEF_ROOT="$PWD/cef_binary" \
-            -DZENITH_ADBLOCK_LIB="$PWD/native/adblock-ffi/prebuilt/${{ matrix.adblock_lib }}"
-          cmake --build build --config Release --parallel
-
-      - name: Stage release bundle (Linux)
+      - name: Stage release bundle (Ubuntu Linux)
         if: matrix.cef_platform == 'linux64'
         run: |
           mkdir -p release/zenith-linux64
-          cp -r build/Release/* release/zenith-linux64/ 2>/dev/null || cp -r build/* release/zenith-linux64/
+          cp build/zenith release/zenith-linux64/
+          cp -r build/*.so* build/*.pak build/*.dat build/*.bin build/*.json build/locales release/zenith-linux64/ 2>/dev/null || true
+          [ -f build/chrome-sandbox ] && cp build/chrome-sandbox release/zenith-linux64/ || true
           cp -r dist/ui release/zenith-linux64/ui
           cp -r resources release/zenith-linux64/resources
           tar -C release -czf release/zenith-browser-linux-x64.tar.gz zenith-linux64
@@ -213,22 +184,12 @@ jobs:
           Copy-Item -Recurse -Force resources release/zenith-win64/resources
           Compress-Archive -Path release/zenith-win64/* -DestinationPath release/zenith-browser-win-x64.zip
 
-      - name: Stage release bundle (macOS)
-        if: startsWith(matrix.cef_platform, 'macos')
-        run: |
-          mkdir -p release
-          APP="build/Zenith.app"
-          cp -r dist/ui "$APP/Contents/Resources/ui"
-          cp -r resources "$APP/Contents/Resources/resources"
-          hdiutil create -volname "Zenith Browser" -srcfolder "$APP" -ov -format UDZO "release/zenith-browser-${{ matrix.cef_platform }}.dmg"
-
       - uses: actions/upload-artifact@v4
         with:
           name: zenith-browser-${{ matrix.cef_platform }}
           path: |
             release/*.tar.gz
             release/*.zip
-            release/*.dmg
 
   release:
     name: Publish GitHub Release

@@ -45,10 +45,9 @@ fn to_cstring_ptr(value: &str) -> *mut c_char {
 #[no_mangle]
 pub unsafe extern "C" fn zenith_adblock_from_rules(rules_utf8: *const c_char) -> *mut ZenithAdblockHandle {
     let raw = unsafe { cstr_to_str(rules_utf8) };
-    let rules: Vec<String> = raw.lines().map(|l| l.to_string()).collect();
 
     let mut filter_set = FilterSet::new(false);
-    filter_set.add_filters(&rules, ParseOptions::default());
+    filter_set.add_filter_list(raw, ParseOptions::default());
     let engine = Engine::new_with_filter_set(filter_set);
 
     Box::into_raw(Box::new(ZenithAdblockHandle {
@@ -115,7 +114,7 @@ pub unsafe extern "C" fn zenith_adblock_check_network(
     let src_str = unsafe { cstr_to_str(source_url) };
     let type_str = unsafe { cstr_to_str(request_type) };
 
-    let Ok(req) = Request::new(url_str, src_str, type_str) else {
+    let Ok(req) = Request::new(url_str, src_str, type_str, "GET") else {
         return ZenithNetworkResult {
             matched: false,
             important: false,
@@ -134,7 +133,7 @@ pub unsafe extern "C" fn zenith_adblock_check_network(
 
     let res = guard.check_network_request(&req);
     ZenithNetworkResult {
-        matched: res.matched && res.exception.is_none(),
+        matched: res.filter.is_some() && res.exception.is_none(),
         important: res.important,
     }
 }

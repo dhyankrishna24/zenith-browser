@@ -68,7 +68,7 @@ int RunZenith(const CefMainArgs& main_args) {
   CefSettings settings;
   settings.no_sandbox = true;
   settings.multi_threaded_message_loop = false;
-  CefString(&settings.cache_path)
+  CefString(&settings.root_cache_path)
       .FromString((zenith::GetUserDataDir() / "cef-cache").string());
 
   if (!CefInitialize(main_args, settings, app, nullptr)) {

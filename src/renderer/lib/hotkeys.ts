@@ -1,6 +1,14 @@
 import type { HotkeyAction, ShortcutMap } from '@shared/types';
 
-export function eventToShortcutString(e: KeyboardEvent): string {
+export interface KeyLikeEvent {
+  ctrlKey: boolean;
+  metaKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+  key: string;
+}
+
+export function eventToShortcutString(e: KeyLikeEvent): string {
   const parts: string[] = [];
   if (e.ctrlKey || e.metaKey) parts.push('Mod');
   if (e.shiftKey) parts.push('Shift');
@@ -14,7 +22,7 @@ export function eventToShortcutString(e: KeyboardEvent): string {
 }
 
 export function matchHotkeyAction(
-  e: KeyboardEvent,
+  e: KeyLikeEvent,
   shortcuts: ShortcutMap,
 ): HotkeyAction | null {
   const combo = eventToShortcutString(e);
