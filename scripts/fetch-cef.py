@@ -75,7 +75,7 @@ def main() -> int:
     extract_tmp.mkdir(parents=True, exist_ok=True)
 
     print(f"Extracting {archive_name}...")
-    with tarfile.open(tmp_archive, "r:bz2") as tar:
+    with tarfile.open(tmp_archive, "r:*") as tar:
         tar.extractall(extract_tmp)
 
     subdirs = [p for p in extract_tmp.iterdir() if p.is_dir()]

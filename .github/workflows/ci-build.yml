@@ -104,7 +104,7 @@ jobs:
             adblock_artifact: zenith-adblock-linux64
             adblock_lib: libzenith_adblock.a
           - os: windows-latest
-            cef_platform: win64
+            cef_platform: windows64
             adblock_artifact: zenith-adblock-win64
             adblock_lib: zenith_adblock.lib
     runs-on: ${{ matrix.os }}
@@ -154,7 +154,7 @@ jobs:
           cmake --build build --config Release --parallel
 
       - name: Configure & build (Windows)
-        if: matrix.cef_platform == 'win64'
+        if: matrix.cef_platform == 'windows64'
         shell: pwsh
         run: |
           cmake -S src/native -B build -A x64 `
@@ -175,7 +175,7 @@ jobs:
           tar -C release -czf release/zenith-browser-linux-x64.tar.gz zenith-linux64
 
       - name: Stage release bundle (Windows)
-        if: matrix.cef_platform == 'win64'
+        if: matrix.cef_platform == 'windows64'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path release/zenith-win64 | Out-Null
