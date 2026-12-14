@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(zenith_browser CXX)
+project(zenith_browser C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -11,6 +11,9 @@ endif()
 if(NOT DEFINED ZENITH_ADBLOCK_LIB)
   message(FATAL_ERROR "ZENITH_ADBLOCK_LIB must point to compiled libzenith_adblock.a / zenith_adblock.lib.")
 endif()
+
+file(TO_CMAKE_PATH "${CEF_ROOT}" CEF_ROOT)
+file(TO_CMAKE_PATH "${ZENITH_ADBLOCK_LIB}" ZENITH_ADBLOCK_LIB)
 
 set(USE_SANDBOX OFF CACHE BOOL "Disable CEF Windows sandbox for portable CI builds" FORCE)
 set(CEF_RUNTIME_LIBRARY_FLAG "/MD" CACHE STRING "Match Rust MSVC dynamic CRT (/MD)" FORCE)
