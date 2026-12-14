@@ -47,7 +47,7 @@ pub unsafe extern "C" fn zenith_adblock_from_rules(rules_utf8: *const c_char) ->
     let raw = unsafe { cstr_to_str(rules_utf8) };
 
     let mut filter_set = FilterSet::new(false);
-    filter_set.add_filter_list(raw, ParseOptions::default());
+    filter_set.add_filter_list(raw.to_string(), ParseOptions::default());
     let engine = Engine::new_with_filter_set(filter_set);
 
     Box::into_raw(Box::new(ZenithAdblockHandle {
