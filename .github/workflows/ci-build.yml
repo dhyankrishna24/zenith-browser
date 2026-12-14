@@ -1,0 +1,248 @@
+name: Zenith Native CEF Build & Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  verify-and-build-ui:
+    name: Typecheck, Unit Tests & UI Assets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install build-time UI tooling
+        run: npm install
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Compile static UI & PDF.js assets (no Node runtime shipped)
+        run: npm run build:ui
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zenith-ui-dist
+          path: dist/ui/
+
+  fetch-filters:
+    name: Fetch Brave/uBO Filter Lists
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download EasyList, EasyPrivacy & uBlock filters
+        run: node scripts/fetch-filters.mjs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adblock-filters
+          path: resources/filters/downloaded/
+
+  build-native-adblock:
+    name: Build Brave adblock-rust staticlib (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            artifact: zenith-adblock-linux64
+            libfile: native/adblock-ffi/target/x86_64-unknown-linux-gnu/release/libzenith_adblock.a
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            artifact: zenith-adblock-win64
+            libfile: native/adblock-ffi/target/x86_64-pc-windows-msvc/release/zenith_adblock.lib
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            artifact: zenith-adblock-macosarm64
+            libfile: native/adblock-ffi/target/aarch64-apple-darwin/release/libzenith_adblock.a
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            artifact: zenith-adblock-macosx64
+            libfile: native/adblock-ffi/target/x86_64-apple-darwin/release/libzenith_adblock.a
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/adblock-ffi -> target
+
+      - name: Compile zenith_adblock static library
+        working-directory: native/adblock-ffi
+        run: cargo build --release --target ${{ matrix.target }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.libfile }}
+
+  build-cef-browser:
+    name: Build Native C++20 CEF Browser (${{ matrix.cef_platform }})
+    needs: [verify-and-build-ui, fetch-filters, build-native-adblock]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            cef_platform: linux64
+            adblock_artifact: zenith-adblock-linux64
+            adblock_lib: libzenith_adblock.a
+          - os: windows-latest
+            cef_platform: win64
+            adblock_artifact: zenith-adblock-win64
+            adblock_lib: zenith_adblock.lib
+          - os: macos-latest
+            cef_platform: macosarm64
+            adblock_artifact: zenith-adblock-macosarm64
+            adblock_lib: libzenith_adblock.a
+            osx_arch: arm64
+          - os: macos-latest
+            cef_platform: macosx64
+            adblock_artifact: zenith-adblock-macosx64
+            adblock_lib: libzenith_adblock.a
+            osx_arch: x86_64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux CEF build dependencies
+        if: matrix.cef_platform == 'linux64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            cmake ninja-build bzip2 \
+            libgtk-3-dev libnss3-dev libasound2-dev libcups2-dev \
+            libxcomposite-dev libxdamage-dev libxrandr-dev libgbm-dev \
+            libpango1.0-dev libatk1.0-dev libxtst-dev libxkbcommon-dev
+
+      - uses: actions/cache@v4
+        with:
+          path: cef_binary
+          key: cef-minimal-${{ matrix.cef_platform }}-v1
+
+      - name: Fetch CEF binary distribution
+        run: python3 scripts/fetch-cef.py ${{ matrix.cef_platform }} cef_binary
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: zenith-ui-dist
+          path: dist/ui
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: adblock-filters
+          path: resources/filters/downloaded
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.adblock_artifact }}
+          path: native/adblock-ffi/prebuilt
+
+      - name: Configure & build (Linux)
+        if: matrix.cef_platform == 'linux64'
+        run: |
+          cmake -S src/native -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCEF_ROOT="$PWD/cef_binary" \
+            -DZENITH_ADBLOCK_LIB="$PWD/native/adblock-ffi/prebuilt/${{ matrix.adblock_lib }}"
+          cmake --build build --config Release --parallel
+
+      - name: Configure & build (Windows)
+        if: matrix.cef_platform == 'win64'
+        shell: pwsh
+        run: |
+          cmake -S src/native -B build -A x64 `
+            -DCEF_ROOT="$PWD/cef_binary" `
+            -DZENITH_ADBLOCK_LIB="$PWD/native/adblock-ffi/prebuilt/${{ matrix.adblock_lib }}"
+          cmake --build build --config Release --parallel
+
+      - name: Configure & build (macOS)
+        if: startsWith(matrix.cef_platform, 'macos')
+        run: |
+          cmake -S src/native -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES=${{ matrix.osx_arch }} \
+            -DCEF_ROOT="$PWD/cef_binary" \
+            -DZENITH_ADBLOCK_LIB="$PWD/native/adblock-ffi/prebuilt/${{ matrix.adblock_lib }}"
+          cmake --build build --config Release --parallel
+
+      - name: Stage release bundle (Linux)
+        if: matrix.cef_platform == 'linux64'
+        run: |
+          mkdir -p release/zenith-linux64
+          cp -r build/Release/* release/zenith-linux64/ 2>/dev/null || cp -r build/* release/zenith-linux64/
+          cp -r dist/ui release/zenith-linux64/ui
+          cp -r resources release/zenith-linux64/resources
+          tar -C release -czf release/zenith-browser-linux-x64.tar.gz zenith-linux64
+
+      - name: Stage release bundle (Windows)
+        if: matrix.cef_platform == 'win64'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release/zenith-win64 | Out-Null
+          Copy-Item -Recurse -Force build/Release/* release/zenith-win64/
+          Copy-Item -Recurse -Force dist/ui release/zenith-win64/ui
+          Copy-Item -Recurse -Force resources release/zenith-win64/resources
+          Compress-Archive -Path release/zenith-win64/* -DestinationPath release/zenith-browser-win-x64.zip
+
+      - name: Stage release bundle (macOS)
+        if: startsWith(matrix.cef_platform, 'macos')
+        run: |
+          mkdir -p release
+          APP="build/Zenith.app"
+          cp -r dist/ui "$APP/Contents/Resources/ui"
+          cp -r resources "$APP/Contents/Resources/resources"
+          hdiutil create -volname "Zenith Browser" -srcfolder "$APP" -ov -format UDZO "release/zenith-browser-${{ matrix.cef_platform }}.dmg"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zenith-browser-${{ matrix.cef_platform }}
+          path: |
+            release/*.tar.gz
+            release/*.zip
+            release/*.dmg
+
+  release:
+    name: Publish GitHub Release
+    needs: [build-cef-browser]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: zenith-browser-*
+          path: dist-release
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist-release/*
+          generate_release_notes: true

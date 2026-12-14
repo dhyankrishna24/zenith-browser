@@ -1,0 +1,16 @@
+[package]
+name = "zenith-adblock-ffi"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "zenith_adblock"
+crate-type = ["staticlib"]
+
+[dependencies]
+adblock = { version = "0.13", default-features = true }
+
+[profile.release]
+lto = true
+opt-level = 3
+strip = true

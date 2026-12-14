@@ -1,0 +1,27 @@
+{
+  "name": "zenith-browser",
+  "version": "0.1.0",
+  "description": "Fast, snappy, zero-Electron Chromium-powered browser built with C++20 + CEF, Brave adblock-rust, and Zen-inspired vertical workspace.",
+  "license": "MPL-2.0",
+  "scripts": {
+    "dev:ui": "vite",
+    "build:ui": "vite build",
+    "build:filters": "node scripts/fetch-filters.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "lucide-react": "^0.475.0",
+    "pdfjs-dist": "^4.10.38",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0",
+    "vitest": "^3.0.5"
+  }
+}

@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Zenith PDF Viewer</title>
+    <style>
+      :root {
+        --pdf-bg: #1e1f26;
+        --pdf-toolbar: rgba(24, 26, 36, 0.92);
+        --pdf-text: #eef1f7;
+        --pdf-border: rgba(255, 255, 255, 0.12);
+      }
+      body[data-theme='light'] {
+        --pdf-bg: #e9ecf2;
+        --pdf-toolbar: rgba(255, 255, 255, 0.94);
+        --pdf-text: #181a20;
+        --pdf-border: rgba(0, 0, 0, 0.12);
+      }
+      body[data-theme='sepia'] {
+        --pdf-bg: #efe4cf;
+        --pdf-toolbar: rgba(244, 234, 213, 0.95);
+        --pdf-text: #3a2e1e;
+        --pdf-border: rgba(60, 40, 10, 0.14);
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background: var(--pdf-bg);
+        color: var(--pdf-text);
+        font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        display: flex;
+        flex-direction: column;
+      }
+      .pdf-toolbar {
+        height: 44px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 16px;
+        background: var(--pdf-toolbar);
+        border-bottom: 1px solid var(--pdf-border);
+        backdrop-filter: blur(12px);
+        font-size: 13px;
+      }
+      .pdf-group {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      button,
+      select {
+        background: transparent;
+        color: var(--pdf-text);
+        border: 1px solid var(--pdf-border);
+        border-radius: 6px;
+        padding: 4px 10px;
+        cursor: pointer;
+        font-size: 12.5px;
+      }
+      .pdf-pages {
+        flex: 1;
+        overflow: auto;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 16px;
+        padding: 20px;
+      }
+      .pdf-page-canvas {
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+        border-radius: 4px;
+        transition: filter 0.18s ease;
+      }
+      body[data-theme='dark'] .pdf-page-canvas {
+        filter: invert(0.89) hue-rotate(180deg) contrast(0.95);
+      }
+      body[data-theme='sepia'] .pdf-page-canvas {
+        filter: sepia(0.32) brightness(0.96);
+      }
+    </style>
+  </head>
+  <body data-theme="dark">
+    <div class="pdf-toolbar">
+      <div class="pdf-group">
+        <button id="prev-page">Prev</button>
+        <span id="page-indicator">Page 1 / ?</span>
+        <button id="next-page">Next</button>
+      </div>
+      <div class="pdf-group">
+        <button id="zoom-out">-</button>
+        <span id="zoom-label">125%</span>
+        <button id="zoom-in">+</button>
+      </div>
+      <div class="pdf-group">
+        <label for="theme-select">Theme:</label>
+        <select id="theme-select">
+          <option value="auto">Auto</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark (Obsidian)</option>
+          <option value="sepia">Sepia</option>
+        </select>
+      </div>
+    </div>
+    <div id="pages" class="pdf-pages"></div>
+    <script type="module" src="./pdfViewer.ts"></script>
+  </body>
+</html>

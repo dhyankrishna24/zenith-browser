@@ -1,0 +1,9 @@
+node_modules/
+dist/
+build/
+cef_binary/
+release/
+native/adblock-ffi/target/
+resources/filters/downloaded/
+.DS_Store
+*.log
