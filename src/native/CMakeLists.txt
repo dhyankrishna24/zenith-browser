@@ -51,6 +51,7 @@ if(OS_LINUX)
   ADD_LOGICAL_TARGET("libcef_lib" "${CEF_LIB_DEBUG}" "${CEF_LIB_RELEASE}")
   add_executable(zenith ${ZENITH_SOURCES})
   SET_EXECUTABLE_TARGET_PROPERTIES(zenith)
+  target_compile_options(zenith PRIVATE -fexceptions)
   target_include_directories(zenith PRIVATE
     ${CEF_ROOT}
     ${CMAKE_CURRENT_SOURCE_DIR}/../../native/adblock-ffi/include

@@ -388,7 +388,7 @@ void BrowserController::InitializeWindow() {
       shell_client, "zenith://shell/index.html", settings, nullptr, nullptr, nullptr);
 
   tab_panel_ = CefPanel::CreatePanel(nullptr);
-  tab_panel_->SetLayout(CefFillLayout::Create());
+  tab_panel_->SetToFillLayout();
 
   CefWindow::CreateTopLevelWindow(new ZenithWindowDelegate(
       this,

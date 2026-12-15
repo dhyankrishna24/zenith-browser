@@ -19,7 +19,8 @@
 
 namespace zenith {
 
-class BrowserController : public CefMessageRouterBrowserSide::Handler {
+class BrowserController : public CefMessageRouterBrowserSide::Handler,
+                          public CefBaseRefCounted {
  public:
   BrowserController(std::shared_ptr<StateStore> store,
                     std::shared_ptr<AdblockBridge> adblock,
