@@ -10,6 +10,7 @@
 #include "include/cef_devtools_message_observer.h"
 #include "include/views/cef_box_layout.h"
 #include "include/views/cef_browser_view.h"
+#include "include/views/cef_fill_layout.h"
 #include "include/views/cef_overlay_controller.h"
 #include "include/views/cef_panel.h"
 #include "include/views/cef_window.h"
