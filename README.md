@@ -1,6 +1,6 @@
 # Zenith Browser
 
-A fast, snappy, **zero-Electron** Chromium-powered desktop browser written in **C++20 + CEF (Chromium Embedded Framework)** and **Rust** (Brave's `adblock-rust` linked directly in-process), designed so every heavy build task runs in **GitHub Actions** across **Linux, Windows, and macOS**.
+A fast, snappy, **zero-Electron** Chromium-powered desktop browser written in **C++20 + CEF (Chromium Embedded Framework)** and **Rust** (Brave's `adblock-rust` linked directly in-process), designed so every heavy build task runs in **GitHub Actions** for **Ubuntu Linux and Windows**.
 
 ## Architecture (Zero Electron, Zero Node Runtime)
 
@@ -20,6 +20,13 @@ Push to GitHub to run all compilation and packaging remotely via [`.github/workf
 
 1. **`verify-and-build-ui`**: Runs TypeScript checks, Vitest unit tests, and compiles static UI/PDF.js assets.
 2. **`fetch-filters`**: Downloads EasyList, EasyPrivacy, uBlock Origin filters, and Peter Lowe's list.
-3. **`build-native-adblock`**: Compiles `zenith_adblock` Rust static libraries for `linux64`, `win64`, `macosarm64`, and `macosx64`.
-4. **`build-cef-browser`**: Fetches matching minimal CEF distributions from Spotify CDN, compiles `libcef_dll_wrapper` + C++20 `zenith` via CMake, and packages `.tar.gz` (Linux), `.zip` (Windows), and `.dmg` (macOS Apple Silicon & Intel).
+3. **`build-native-adblock`**: Compiles `zenith_adblock` Rust static libraries for `linux64` and `win64`.
+4. **`build-cef-browser`**: Fetches matching minimal CEF distributions from Spotify CDN, compiles `libcef_dll_wrapper` + C++20 `zenith` via CMake, and packages `.tar.gz` (Ubuntu Linux) and `.zip` (Windows).
 5. **`release`**: Publishes artifacts to GitHub Releases on `v*` tags.
+
+## Credits & Inspiration
+
+- **[Compass Browser](https://github.com/Compass-Browser/Compass)**: Inspiration for the Spaces workflow, side-by-side Split View, Peek link previews, and vertical sidebar organization.
+- **[Zen Browser](https://zen-browser.app/)**: Inspiration for the translucent glass aesthetics, collapsible top bar, and compact vertical space focus.
+- **[Brave `adblock-rust`](https://github.com/brave/adblock-rust)**: Native Rust ad-blocking and cosmetic filtering engine linked directly in-process.
+- **[Chromium Embedded Framework (CEF)](https://github.com/chromiumembedded/cef)** & **[PDF.js](https://mozilla.github.io/pdf.js/)**: Core Chromium rendering engine and PDF viewer.
