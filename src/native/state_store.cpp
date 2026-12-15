@@ -33,6 +33,7 @@ nlohmann::json StateStore::DefaultState() {
        {{"browser.adblock.enabled", true},
         {"browser.adblock.spotifyRules", true},
         {"browser.ui.transparentBorders", true},
+        {"browser.ui.spaceAccentGlow", true},
         {"browser.ui.sidebarWidth", 256},
         {"browser.ui.sidebarAutoCollapse", false},
         {"browser.ui.topBarAutoHide", false},
@@ -58,7 +59,8 @@ nlohmann::json StateStore::DefaultState() {
         {"tabSearch", "Mod+Shift+A"},
         {"openDownloads", "Mod+J"},
         {"openConfig", "Mod+,"},
-        {"reloadTab", "Mod+R"}}},
+        {"reloadTab", "Mod+R"},
+        {"toggleSplitView", "Mod+Shift+S"}}},
       {"bangs",
        {{{"bang", "@YouTube"},
          {"aliases", {"@yt", "@youtube"}},
@@ -80,10 +82,26 @@ nlohmann::json StateStore::DefaultState() {
          {"aliases", {"@g", "@google"}},
          {"label", "Search Google"},
          {"urlTemplate", "https://www.google.com/search?q=%s"}}}},
+      {"spaces",
+       {{{"id", "space-personal"},
+         {"name", "Personal"},
+         {"color", "#8f7ef7"},
+         {"icon", "compass"}},
+        {{"id", "space-work"},
+         {"name", "Work"},
+         {"color", "#4ea8de"},
+         {"icon", "briefcase"}},
+        {{"id", "space-media"},
+         {"name", "Media"},
+         {"color", "#5dd39e"},
+         {"icon", "music"}}}},
+      {"activeSpaceId", "space-personal"},
+      {"splitTabId", nullptr},
       {"folders",
        {{{"id", "folder-work"},
          {"name", "Workspace"},
          {"color", "#8f7ef7"},
+         {"spaceId", "space-personal"},
          {"isCollapsed", false}}}},
       {"tabs", nlohmann::json::array()},
       {"activeTabId", nullptr},
@@ -112,12 +130,22 @@ StateStore::StateStore(std::filesystem::path data_dir)
       if (loaded.contains("bangs") && loaded["bangs"].is_array() && !loaded["bangs"].empty()) {
         state_["bangs"] = loaded["bangs"];
       }
+      if (loaded.contains("spaces") && loaded["spaces"].is_array() && !loaded["spaces"].empty()) {
+        state_["spaces"] = loaded["spaces"];
+      }
+      if (loaded.contains("activeSpaceId") && loaded["activeSpaceId"].is_string()) {
+        state_["activeSpaceId"] = loaded["activeSpaceId"];
+      }
       if (loaded.contains("folders") && loaded["folders"].is_array()) {
         state_["folders"] = loaded["folders"];
+        for (auto& folder : state_["folders"]) {
+          if (!folder.contains("spaceId")) folder["spaceId"] = "space-personal";
+        }
       }
       if (loaded.contains("tabs") && loaded["tabs"].is_array()) {
         state_["tabs"] = loaded["tabs"];
         for (auto& tab : state_["tabs"]) {
+          if (!tab.contains("spaceId")) tab["spaceId"] = "space-personal";
           tab["isUnloaded"] = true;
           tab["isLoading"] = false;
           tab["isAudible"] = false;

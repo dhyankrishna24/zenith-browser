@@ -13,7 +13,11 @@ export interface ZenithBridge {
   onState: (cb: (state: BrowserStateSnapshot) => void) => () => void;
   onFindStatus: (cb: (status: FindStatus) => void) => () => void;
 
-  createTab: (url?: string, options?: { folderId?: string | null; isPinned?: boolean }) => Promise<void>;
+  createSpace: (name: string, color: string, icon?: string) => Promise<void>;
+  switchSpace: (spaceId: string) => Promise<void>;
+  deleteSpace: (spaceId: string) => Promise<void>;
+
+  createTab: (url?: string, options?: { folderId?: string | null; isPinned?: boolean; spaceId?: string }) => Promise<void>;
   switchTab: (tabId: string) => Promise<void>;
   closeTab: (tabId: string) => Promise<void>;
   reopenClosedTab: () => Promise<void>;
@@ -26,6 +30,11 @@ export interface ZenithBridge {
   moveTabToFolder: (tabId: string, folderId: string | null) => Promise<void>;
   unloadTab: (tabId: string) => Promise<void>;
   hibernateInactiveTabs: () => Promise<void>;
+
+  setSplitTab: (tabId: string) => Promise<void>;
+  openPeek: (url: string) => Promise<void>;
+  closePeek: () => Promise<void>;
+  promotePeekToTab: () => Promise<void>;
 
   createFolder: (name: string, color: string) => Promise<void>;
   toggleFolderCollapse: (folderId: string) => Promise<void>;
@@ -107,8 +116,17 @@ export function installCefBridge(): void {
       return () => findListeners.delete(cb);
     },
 
+    createSpace: (name, color, icon = 'compass') => cefRpc('createSpace', { name, color, icon }),
+    switchSpace: (spaceId) => cefRpc('switchSpace', { spaceId }),
+    deleteSpace: (spaceId) => cefRpc('deleteSpace', { spaceId }),
+
     createTab: (url, options) =>
-      cefRpc('createTab', { url, folderId: options?.folderId ?? '', isPinned: options?.isPinned ?? false }),
+      cefRpc('createTab', {
+        url,
+        folderId: options?.folderId ?? '',
+        isPinned: options?.isPinned ?? false,
+        spaceId: options?.spaceId ?? '',
+      }),
     switchTab: (tabId) => cefRpc('switchTab', { tabId }),
     closeTab: (tabId) => cefRpc('closeTab', { tabId }),
     reopenClosedTab: () => cefRpc('reopenClosedTab'),
@@ -121,6 +139,11 @@ export function installCefBridge(): void {
     moveTabToFolder: (tabId, folderId) => cefRpc('moveTabToFolder', { tabId, folderId }),
     unloadTab: (tabId) => cefRpc('unloadTab', { tabId }),
     hibernateInactiveTabs: () => cefRpc('hibernateInactiveTabs'),
+
+    setSplitTab: (tabId) => cefRpc('setSplitTab', { tabId }),
+    openPeek: (url) => cefRpc('openPeek', { url }),
+    closePeek: () => cefRpc('closePeek'),
+    promotePeekToTab: () => cefRpc('promotePeekToTab'),
 
     createFolder: (name, color) => cefRpc('createFolder', { name, color }),
     toggleFolderCollapse: (folderId) => cefRpc('toggleFolderCollapse', { folderId }),
@@ -146,7 +169,7 @@ export function installCefBridge(): void {
 
     installUnpackedExtension: async () => undefined,
     toggleExtension: async () => undefined,
-    openDownloadFile: async () => undefined,
+    openDownloadFile: (savePath) => cefRpc('openDownloadFile', { savePath }),
     windowControl: (cmd) => cefRpc('windowControl', { cmd }),
   };
 }

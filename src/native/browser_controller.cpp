@@ -3,15 +3,24 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdlib>
+#include <fstream>
 #include <functional>
 #include <sstream>
+
+#if defined(_WIN32)
+#include <windows.h>
+#include <psapi.h>
+#include <shellapi.h>
+#else
+#include <sys/types.h>
+#include <unistd.h>
+#endif
 
 #include "include/base/cef_callback.h"
 #include "include/cef_app.h"
 #include "include/cef_download_handler.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "include/wrapper/cef_helpers.h"
-#include "include/views/cef_fill_layout.h"
 
 namespace zenith {
 
@@ -54,6 +63,35 @@ std::string MapResourceType(CefRequest::ResourceType rt) {
   }
 }
 
+class ThumbnailObserver : public CefDevToolsMessageObserver {
+ public:
+  ThumbnailObserver(BrowserController* controller, std::string tab_id)
+      : controller_(controller), tab_id_(std::move(tab_id)) {}
+
+  void OnDevToolsMethodResult(CefRefPtr<CefBrowser> /*browser*/,
+                              int /*message_id*/,
+                              bool success,
+                              const void* result,
+                              size_t result_size) override {
+    if (!success || !result || result_size == 0) return;
+    try {
+      const std::string json_str(static_cast<const char*>(result), result_size);
+      const auto parsed = nlohmann::json::parse(json_str);
+      if (parsed.contains("data") && parsed["data"].is_string()) {
+        const std::string data_url = "data:image/jpeg;base64," + parsed["data"].get<std::string>();
+        controller_->OnScreenshotCaptured(tab_id_, data_url);
+      }
+    } catch (...) {
+      // Ignore malformed screenshot payload
+    }
+  }
+
+ private:
+  BrowserController* controller_;
+  std::string tab_id_;
+  IMPLEMENT_REFCOUNTING(ThumbnailObserver);
+};
+
 class TabResourceHandler : public CefResourceRequestHandler {
  public:
   explicit TabResourceHandler(BrowserController* controller) : controller_(controller) {}
@@ -89,8 +127,11 @@ class ZenithClientBase : public CefClient,
                          public CefFindHandler,
                          public CefDragHandler {
  public:
-  ZenithClientBase(BrowserController* controller, std::string tab_id, bool is_shell)
-      : controller_(controller), tab_id_(std::move(tab_id)), is_shell_(is_shell) {}
+  ZenithClientBase(BrowserController* controller, std::string tab_id, bool is_shell, bool is_peek = false)
+      : controller_(controller),
+        tab_id_(std::move(tab_id)),
+        is_shell_(is_shell),
+        is_peek_(is_peek) {}
 
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
   CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
@@ -104,7 +145,7 @@ class ZenithClientBase : public CefClient,
     CEF_REQUIRE_UI_THREAD();
     if (is_shell_) {
       controller_->OnShellBrowserCreated(browser);
-    } else {
+    } else if (!is_peek_) {
       controller_->OnTabBrowserCreated(tab_id_, browser);
     }
   }
@@ -134,20 +175,20 @@ class ZenithClientBase : public CefClient,
   }
 
   void OnTitleChange(CefRefPtr<CefBrowser> /*browser*/, const CefString& title) override {
-    if (!is_shell_) controller_->OnTabTitleChange(tab_id_, title.ToString());
+    if (!is_shell_ && !is_peek_) controller_->OnTabTitleChange(tab_id_, title.ToString());
   }
 
   void OnAddressChange(CefRefPtr<CefBrowser> /*browser*/,
                        CefRefPtr<CefFrame> frame,
                        const CefString& url) override {
-    if (!is_shell_ && frame && frame->IsMain()) {
+    if (!is_shell_ && !is_peek_ && frame && frame->IsMain()) {
       controller_->OnTabAddressChange(tab_id_, url.ToString());
     }
   }
 
   void OnFaviconURLChange(CefRefPtr<CefBrowser> /*browser*/,
                           const std::vector<CefString>& icon_urls) override {
-    if (!is_shell_ && !icon_urls.empty()) {
+    if (!is_shell_ && !is_peek_ && !icon_urls.empty()) {
       controller_->OnTabFaviconChange(tab_id_, icon_urls.front().ToString());
     }
   }
@@ -170,7 +211,7 @@ class ZenithClientBase : public CefClient,
                             bool isLoading,
                             bool canGoBack,
                             bool canGoForward) override {
-    if (!is_shell_) {
+    if (!is_shell_ && !is_peek_) {
       controller_->OnTabLoadingChange(tab_id_, isLoading, canGoBack, canGoForward);
     }
   }
@@ -218,16 +259,16 @@ class ZenithClientBase : public CefClient,
                     const CefRect& /*selectionRect*/,
                     int activeMatchOrdinal,
                     bool finalUpdate) override {
-    if (!is_shell_ && finalUpdate) {
+    if (!is_shell_ && !is_peek_ && finalUpdate) {
       controller_->OnTabFindResult(tab_id_, count, activeMatchOrdinal);
     }
   }
 
   bool OnBeforeBrowse(CefRefPtr<CefBrowser> browser,
                       CefRefPtr<CefFrame> frame,
-                      CefRefPtr<CefRequest> request,
-                      bool user_gesture,
-                      bool is_redirect) override {
+                      CefRefPtr<CefRequest> /*request*/,
+                      bool /*user_gesture*/,
+                      bool /*is_redirect*/) override {
     if (auto router = controller_->MessageRouter()) {
       router->OnBeforeBrowse(browser, frame);
     }
@@ -312,25 +353,31 @@ class ZenithClientBase : public CefClient,
   BrowserController* controller_;
   std::string tab_id_;
   bool is_shell_;
+  bool is_peek_;
   IMPLEMENT_REFCOUNTING(ZenithClientBase);
 };
 
 class ZenithWindowDelegate : public CefWindowDelegate {
  public:
-  ZenithWindowDelegate(BrowserController* controller,
-                       CefRefPtr<CefBrowserView> shell_view,
-                       CefRefPtr<CefPanel> tab_panel,
-                       std::function<void(CefRefPtr<CefWindow>, CefRefPtr<CefOverlayController>)> on_created)
+  ZenithWindowDelegate(
+      BrowserController* controller,
+      CefRefPtr<CefBrowserView> shell_view,
+      CefRefPtr<CefPanel> tab_panel,
+      CefRefPtr<CefPanel> peek_panel,
+      std::function<void(CefRefPtr<CefWindow>, CefRefPtr<CefOverlayController>, CefRefPtr<CefOverlayController>)>
+          on_created)
       : controller_(controller),
         shell_view_(shell_view),
         tab_panel_(tab_panel),
+        peek_panel_(peek_panel),
         on_created_(std::move(on_created)) {}
 
   void OnWindowCreated(CefRefPtr<CefWindow> window) override {
     window->SetTitle("Zenith Browser");
     window->AddChildView(shell_view_);
-    auto overlay = window->AddOverlayView(tab_panel_, CEF_DOCKING_MODE_CUSTOM, true);
-    on_created_(window, overlay);
+    auto tab_ov = window->AddOverlayView(tab_panel_, CEF_DOCKING_MODE_CUSTOM, true);
+    auto peek_ov = window->AddOverlayView(peek_panel_, CEF_DOCKING_MODE_CUSTOM, true);
+    on_created_(window, tab_ov, peek_ov);
     window->Show();
     shell_view_->RequestFocus();
   }
@@ -359,7 +406,9 @@ class ZenithWindowDelegate : public CefWindowDelegate {
   BrowserController* controller_;
   CefRefPtr<CefBrowserView> shell_view_;
   CefRefPtr<CefPanel> tab_panel_;
-  std::function<void(CefRefPtr<CefWindow>, CefRefPtr<CefOverlayController>)> on_created_;
+  CefRefPtr<CefPanel> peek_panel_;
+  std::function<void(CefRefPtr<CefWindow>, CefRefPtr<CefOverlayController>, CefRefPtr<CefOverlayController>)>
+      on_created_;
   IMPLEMENT_REFCOUNTING(ZenithWindowDelegate);
 };
 
@@ -388,19 +437,33 @@ void BrowserController::InitializeWindow() {
       shell_client, "zenith://shell/index.html", settings, nullptr, nullptr, nullptr);
 
   tab_panel_ = CefPanel::CreatePanel(nullptr);
-  tab_panel_->SetToFillLayout();
+  CefBoxLayoutSettings box_settings;
+  box_settings.horizontal = true;
+  box_settings.between_child_spacing = 6;
+  tab_layout_ = tab_panel_->SetToBoxLayout(box_settings);
+
+  peek_panel_ = CefPanel::CreatePanel(nullptr);
+  peek_panel_->SetToFillLayout();
 
   CefWindow::CreateTopLevelWindow(new ZenithWindowDelegate(
       this,
       shell_view_,
       tab_panel_,
-      [this](CefRefPtr<CefWindow> win, CefRefPtr<CefOverlayController> overlay) {
+      peek_panel_,
+      [this](CefRefPtr<CefWindow> win,
+             CefRefPtr<CefOverlayController> tab_ov,
+             CefRefPtr<CefOverlayController> peek_ov) {
         window_ = win;
-        tab_overlay_ = overlay;
+        tab_overlay_ = tab_ov;
+        peek_overlay_ = peek_ov;
+        if (peek_overlay_) peek_overlay_->SetVisible(false);
+
         if (store_->State()["tabs"].empty()) {
           CreateTab("zenith://newtab");
         } else {
-          std::string active = store_->State().value("activeTabId", "");
+          std::string active = store_->State()["activeTabId"].is_string()
+                                   ? store_->State()["activeTabId"].get<std::string>()
+                                   : "";
           if (active.empty()) active = store_->State()["tabs"][0]["id"].get<std::string>();
           SwitchTab(active);
         }
@@ -408,8 +471,10 @@ void BrowserController::InitializeWindow() {
 }
 
 void BrowserController::Shutdown() {
+  ClosePeek();
   store_->Save();
   for (auto& [id, live] : live_tabs_) {
+    live.devtools_reg = nullptr;
     if (live.browser) {
       live.browser->GetHost()->CloseBrowser(true);
     }
@@ -424,7 +489,12 @@ void BrowserController::OnShellBrowserCreated(CefRefPtr<CefBrowser> browser) {
 
 void BrowserController::OnTabBrowserCreated(const std::string& tab_id,
                                             CefRefPtr<CefBrowser> browser) {
-  live_tabs_[tab_id].browser = browser;
+  auto& live = live_tabs_[tab_id];
+  live.browser = browser;
+  if (auto host = browser->GetHost()) {
+    live.devtools_reg =
+        host->AddDevToolsMessageObserver(new ThumbnailObserver(this, tab_id));
+  }
   LayoutTabOverlay();
   PushStateToShell();
 }
@@ -453,6 +523,9 @@ void BrowserController::OnTabLoadingChange(const std::string& tab_id,
   UpdateTabField(tab_id, {{"isLoading", is_loading},
                           {"canGoBack", can_back},
                           {"canGoForward", can_fwd}});
+  if (!is_loading) {
+    CaptureTabThumbnail(tab_id);
+  }
 }
 
 void BrowserController::OnTabFaviconChange(const std::string& tab_id, const std::string& icon_url) {
@@ -481,7 +554,7 @@ void BrowserController::OnWindowBoundsChanged() {
 }
 
 void BrowserController::OnPopupRequested(const std::string& url) {
-  CefPostTask(TID_UI, base::BindOnce(&BrowserController::CreateTab, this, url, "", false));
+  CefPostTask(TID_UI, base::BindOnce(&BrowserController::CreateTab, this, url, "", false, ""));
 }
 
 void BrowserController::OnCustomZapRule(const std::string& rule) {
@@ -495,6 +568,11 @@ void BrowserController::OnCustomZapRule(const std::string& rule) {
                          rules.get<std::vector<std::string>>(),
                          true);
   }
+}
+
+void BrowserController::OnScreenshotCaptured(const std::string& tab_id,
+                                             const std::string& data_url) {
+  UpdateTabField(tab_id, {{"previewDataUrl", data_url}});
 }
 
 void BrowserController::RecordDownload(const nlohmann::json& dl_item) {
@@ -513,16 +591,96 @@ void BrowserController::UpdateDownload(const std::string& id, const nlohmann::js
   PushStateToShell();
 }
 
+void BrowserController::CreateSpace(const std::string& name,
+                                    const std::string& color,
+                                    const std::string& icon) {
+  const std::string id = NextId("space");
+  store_->State()["spaces"].push_back({
+      {"id", id},
+      {"name", name.empty() ? "Space" : name},
+      {"color", color.empty() ? "#8f7ef7" : color},
+      {"icon", icon.empty() ? "compass" : icon},
+  });
+  store_->Save();
+  SwitchSpace(id);
+}
+
+void BrowserController::SwitchSpace(const std::string& space_id) {
+  bool found = false;
+  for (const auto& sp : store_->State()["spaces"]) {
+    if (sp["id"] == space_id) {
+      found = true;
+      break;
+    }
+  }
+  if (!found) return;
+
+  store_->State()["activeSpaceId"] = space_id;
+  store_->State()["splitTabId"] = nullptr;
+
+  std::string first_in_space;
+  for (const auto& t : store_->State()["tabs"]) {
+    if (t.value("spaceId", "space-personal") == space_id) {
+      first_in_space = t["id"].get<std::string>();
+      break;
+    }
+  }
+
+  if (first_in_space.empty()) {
+    CreateTab("zenith://newtab", "", false, space_id);
+  } else {
+    SwitchTab(first_in_space);
+  }
+}
+
+void BrowserController::DeleteSpace(const std::string& space_id) {
+  auto& spaces = store_->State()["spaces"];
+  if (spaces.size() <= 1) return;
+
+  std::string fallback_id;
+  for (const auto& sp : spaces) {
+    if (sp["id"] != space_id) {
+      fallback_id = sp["id"].get<std::string>();
+      break;
+    }
+  }
+
+  for (auto& t : store_->State()["tabs"]) {
+    if (t.value("spaceId", "") == space_id) t["spaceId"] = fallback_id;
+  }
+  for (auto& f : store_->State()["folders"]) {
+    if (f.value("spaceId", "") == space_id) f["spaceId"] = fallback_id;
+  }
+
+  for (auto it = spaces.begin(); it != spaces.end(); ++it) {
+    if ((*it)["id"] == space_id) {
+      spaces.erase(it);
+      break;
+    }
+  }
+  if (store_->State()["activeSpaceId"] == space_id) {
+    SwitchSpace(fallback_id);
+  } else {
+    store_->Save();
+    PushStateToShell();
+  }
+}
+
 void BrowserController::CreateTab(const std::string& url,
                                   const std::string& folder_id,
-                                  bool is_pinned) {
+                                  bool is_pinned,
+                                  const std::string& space_id) {
   CEF_REQUIRE_UI_THREAD();
   const std::string id = NextId("tab");
   const std::string final_url = NormalizePdfIfNeeded(url);
+  const std::string resolved_space =
+      space_id.empty() ? store_->State().value("activeSpaceId", "space-personal") : space_id;
+
   nlohmann::json tab = {
       {"id", id},
       {"title", final_url == "zenith://config" ? "zenith://config" : final_url == "zenith://newtab" ? "New Tab" : final_url},
       {"url", final_url},
+      {"spaceId", resolved_space},
       {"isPinned", is_pinned},
       {"folderId", folder_id.empty() ? nlohmann::json(nullptr) : nlohmann::json(folder_id)},
       {"isUnloaded", true},
@@ -534,6 +692,7 @@ void BrowserController::CreateTab(const std::string& url,
       {"canGoForward", false},
   };
   store_->State()["tabs"].push_back(tab);
+  store_->State()["activeSpaceId"] = resolved_space;
   store_->State()["activeTabId"] = id;
   store_->Save();
   SwitchTab(id);
@@ -551,7 +710,16 @@ void BrowserController::SwitchTab(const std::string& tab_id) {
   }
   if (!target) return;
 
+  if (store_->State()["activeTabId"].is_string()) {
+    const std::string prev = store_->State()["activeTabId"].get<std::string>();
+    if (prev != tab_id) {
+      CaptureTabThumbnail(prev);
+    }
+  }
+
   store_->State()["activeTabId"] = tab_id;
+  store_->State()["activeSpaceId"] = target->value("spaceId", "space-personal");
+
   const std::string url = target->value("url", "zenith://newtab");
   if (!IsInternalUrl(url) &&
       (live_tabs_.find(tab_id) == live_tabs_.end() || target->value("isUnloaded", true))) {
@@ -580,6 +748,11 @@ void BrowserController::CloseTab(const std::string& tab_id) {
   closed_tabs_.insert(closed_tabs_.begin(), closing);
   if (closed_tabs_.size() > 25) closed_tabs_.pop_back();
 
+  if (store_->State()["splitTabId"].is_string() &&
+      store_->State()["splitTabId"].get<std::string>() == tab_id) {
+    store_->State()["splitTabId"] = nullptr;
+  }
+
   DestroyTabBrowser(tab_id);
   tabs.erase(tabs.begin() + idx);
 
@@ -594,6 +767,7 @@ void BrowserController::CloseTab(const std::string& tab_id) {
     SwitchTab(tabs[next_idx]["id"].get<std::string>());
   } else {
     store_->Save();
+    LayoutTabOverlay();
     PushStateToShell();
   }
 }
@@ -603,7 +777,8 @@ void BrowserController::ReopenClosedTab() {
   auto last = closed_tabs_.front();
   closed_tabs_.erase(closed_tabs_.begin());
   const std::string fid = last["folderId"].is_string() ? last["folderId"].get<std::string>() : "";
-  CreateTab(last.value("url", "zenith://newtab"), fid, last.value("isPinned", false));
+  const std::string sid = last.value("spaceId", "");
+  CreateTab(last.value("url", "zenith://newtab"), fid, last.value("isPinned", false), sid);
 }
 
 void BrowserController::NavigateTab(const std::string& url, const std::string& tab_id) {
@@ -639,24 +814,90 @@ void BrowserController::NavigateTab(const std::string& url, const std::string& t
 }
 
 void BrowserController::UnloadTab(const std::string& tab_id) {
+  if (store_->State()["splitTabId"].is_string() &&
+      store_->State()["splitTabId"].get<std::string>() == tab_id) {
+    store_->State()["splitTabId"] = nullptr;
+  }
   DestroyTabBrowser(tab_id);
   UpdateTabField(tab_id, {{"isUnloaded", true}, {"isLoading", false}, {"isAudible", false}});
   LayoutTabOverlay();
 }
 
 void BrowserController::HibernateInactiveTabs() {
-  const std::string active = store_->State().value("activeTabId", "");
+  const std::string active = store_->State()["activeTabId"].is_string()
+                                 ? store_->State()["activeTabId"].get<std::string>()
+                                 : "";
+  const std::string split = store_->State()["splitTabId"].is_string()
+                                ? store_->State()["splitTabId"].get<std::string>()
+                                : "";
   std::vector<std::string> targets;
   for (const auto& t : store_->State()["tabs"]) {
     const std::string id = t["id"];
-    if (id != active && !t.value("isPinned", false) && !t.value("isUnloaded", true) &&
-        !IsInternalUrl(t.value("url", ""))) {
+    if (id != active && id != split && !t.value("isPinned", false) &&
+        !t.value("isUnloaded", true) && !IsInternalUrl(t.value("url", ""))) {
       targets.push_back(id);
     }
   }
   for (const auto& id : targets) {
     UnloadTab(id);
   }
+}
+
+void BrowserController::SetSplitTab(const std::string& tab_id) {
+  const std::string active = store_->State()["activeTabId"].is_string()
+                                 ? store_->State()["activeTabId"].get<std::string>()
+                                 : "";
+  const std::string current_split = store_->State()["splitTabId"].is_string()
+                                        ? store_->State()["splitTabId"].get<std::string>()
+                                        : "";
+  if (tab_id.empty() || tab_id == active || tab_id == current_split) {
+    store_->State()["splitTabId"] = nullptr;
+  } else {
+    store_->State()["splitTabId"] = tab_id;
+    WakeTab(tab_id);
+  }
+  LayoutTabOverlay();
+  PushStateToShell();
+}
+
+void BrowserController::OpenPeek(const std::string& url) {
+  CEF_REQUIRE_UI_THREAD();
+  ClosePeek();
+  peek_url_ = NormalizePdfIfNeeded(url);
+
+  CefBrowserSettings settings;
+  CefRefPtr<CefClient> client = new ZenithClientBase(this, "", false, true);
+  peek_view_ = CefBrowserView::CreateBrowserView(
+      client, ToLoadableUrl(peek_url_), settings, nullptr, nullptr, nullptr);
+  if (peek_panel_) {
+    peek_panel_->AddChildView(peek_view_);
+  }
+  LayoutTabOverlay();
+  PushStateToShell();
+}
+
+void BrowserController::ClosePeek() {
+  if (peek_panel_ && peek_view_) {
+    peek_panel_->RemoveChildView(peek_view_);
+  }
+  if (peek_view_) {
+    if (auto b = peek_view_->GetBrowser()) {
+      b->GetHost()->CloseBrowser(true);
+    }
+    peek_view_ = nullptr;
+  }
+  peek_browser_ = nullptr;
+  peek_url_.clear();
+  if (peek_overlay_) peek_overlay_->SetVisible(false);
+  LayoutTabOverlay();
+  PushStateToShell();
+}
+
+void BrowserController::PromotePeekToTab() {
+  if (peek_url_.empty()) return;
+  const std::string url = peek_url_;
+  ClosePeek();
+  CreateTab(url);
 }
 
 void BrowserController::WakeTab(const std::string& tab_id) {
@@ -675,7 +916,7 @@ void BrowserController::WakeTab(const std::string& tab_id) {
   CefRefPtr<CefClient> client = new ZenithClientBase(this, tab_id, false);
   CefRefPtr<CefBrowserView> view = CefBrowserView::CreateBrowserView(
       client, ToLoadableUrl(url), settings, nullptr, nullptr, nullptr);
-  live_tabs_[tab_id] = {view, nullptr};
+  live_tabs_[tab_id] = {view, nullptr, nullptr};
   if (tab_panel_) {
     tab_panel_->AddChildView(view);
   }
@@ -684,6 +925,7 @@ void BrowserController::WakeTab(const std::string& tab_id) {
 void BrowserController::DestroyTabBrowser(const std::string& tab_id) {
   auto it = live_tabs_.find(tab_id);
   if (it == live_tabs_.end()) return;
+  it->second.devtools_reg = nullptr;
   if (tab_panel_ && it->second.view) {
     tab_panel_->RemoveChildView(it->second.view);
   }
@@ -693,11 +935,27 @@ void BrowserController::DestroyTabBrowser(const std::string& tab_id) {
   live_tabs_.erase(it);
 }
 
+void BrowserController::CaptureTabThumbnail(const std::string& tab_id) {
+  if (!store_->State()["config"].value("browser.tabs.hoverPreview", true)) return;
+  auto it = live_tabs_.find(tab_id);
+  if (it == live_tabs_.end() || !it->second.browser) return;
+  auto host = it->second.browser->GetHost();
+  if (!host) return;
+
+  CefRefPtr<CefDictionaryValue> params = CefDictionaryValue::Create();
+  params->SetString("format", "jpeg");
+  params->SetInt("quality", 50);
+  host->ExecuteDevToolsMethod(0, "Page.captureScreenshot", params);
+}
+
 void BrowserController::LayoutTabOverlay() {
   if (!window_ || !tab_overlay_) return;
   const std::string active_id = store_->State()["activeTabId"].is_string()
                                     ? store_->State()["activeTabId"].get<std::string>()
                                     : "";
+  const std::string split_id = store_->State()["splitTabId"].is_string()
+                                   ? store_->State()["splitTabId"].get<std::string>()
+                                   : "";
 
   std::string active_url;
   for (const auto& t : store_->State()["tabs"]) {
@@ -707,10 +965,30 @@ void BrowserController::LayoutTabOverlay() {
     }
   }
 
-  const bool hide_all = overlay_active_ || active_id.empty() || IsInternalUrl(active_url);
+  const bool hide_all =
+      overlay_active_ || !peek_url_.empty() || active_id.empty() || IsInternalUrl(active_url);
+
   for (auto& [id, live] : live_tabs_) {
-    if (live.view) {
-      live.view->SetVisible(!hide_all && id == active_id);
+    if (!live.view) continue;
+    const bool show = !hide_all && (id == active_id || (!split_id.empty() && id == split_id));
+    live.view->SetVisible(show);
+    if (tab_layout_) {
+      tab_layout_->SetFlexForView(live.view, show ? 1 : 0);
+    }
+  }
+
+  const CefRect win_bounds = window_->GetClientAreaBoundsInScreen();
+
+  if (peek_overlay_) {
+    if (!peek_url_.empty() && !overlay_active_) {
+      const int pw = std::max(420, static_cast<int>(win_bounds.width * 0.74));
+      const int ph = std::max(340, static_cast<int>(win_bounds.height * 0.74));
+      const int px = (win_bounds.width - pw) / 2;
+      const int py = (win_bounds.height - ph) / 2 + 24;
+      peek_overlay_->SetVisible(true);
+      peek_overlay_->SetBounds(CefRect(px, py, pw, ph));
+    } else {
+      peek_overlay_->SetVisible(false);
     }
   }
 
@@ -719,7 +997,6 @@ void BrowserController::LayoutTabOverlay() {
     return;
   }
 
-  const CefRect win_bounds = window_->GetClientAreaBoundsInScreen();
   const int avail_w = std::max(200, win_bounds.width - sidebar_width_ - 8);
   const int avail_h = std::max(160, win_bounds.height - top_bar_height_ - 8);
 
@@ -741,6 +1018,7 @@ void BrowserController::LayoutTabOverlay() {
 
   tab_overlay_->SetVisible(true);
   tab_overlay_->SetBounds(CefRect(x, y, target_w, target_h));
+  if (tab_panel_) tab_panel_->Layout();
 }
 
 void BrowserController::PushStateToShell() {
@@ -751,24 +1029,48 @@ void BrowserController::PushStateToShell() {
   shell_browser_->GetMainFrame()->ExecuteJavaScript(js, "zenith://shell/index.html", 0);
 }
 
+int BrowserController::ReadProcessMemoryMb() const {
+#if defined(_WIN32)
+  PROCESS_MEMORY_COUNTERS pmc;
+  if (K32GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) {
+    return static_cast<int>(pmc.WorkingSetSize / (1024 * 1024));
+  }
+  return 0;
+#else
+  std::ifstream in("/proc/self/statm");
+  long total_pages = 0;
+  long rss_pages = 0;
+  if (in >> total_pages >> rss_pages) {
+    const long page_size = sysconf(_SC_PAGESIZE);
+    return static_cast<int>((rss_pages * page_size) / (1024 * 1024));
+  }
+  return 0;
+#endif
+}
+
 nlohmann::json BrowserController::BuildSnapshot() const {
   const auto& s = store_->State();
   int unloaded = 0;
   for (const auto& t : s["tabs"]) {
     if (t.value("isUnloaded", true)) unloaded++;
   }
+  const int mem_mb = ReadProcessMemoryMb();
   return {
+      {"spaces", s["spaces"]},
+      {"activeSpaceId", s["activeSpaceId"]},
       {"tabs", s["tabs"]},
       {"folders", s["folders"]},
       {"activeTabId", s["activeTabId"]},
+      {"splitTabId", s["splitTabId"]},
+      {"peekUrl", peek_url_.empty() ? nlohmann::json(nullptr) : nlohmann::json(peek_url_)},
       {"downloads", downloads_},
       {"extensions", s["extensions"]},
       {"config", s["config"]},
       {"shortcuts", s["shortcuts"]},
       {"bangs", s["bangs"]},
       {"perf",
-       {{"totalMemoryMb", 0},
-        {"activeTabMemoryMb", 0},
+       {{"totalMemoryMb", mem_mb},
+        {"activeTabMemoryMb", mem_mb},
         {"activeTabCpuPercent", 0},
         {"loadedTabs", static_cast<int>(live_tabs_.size())},
         {"unloadedTabs", unloaded},
@@ -831,6 +1133,24 @@ CefRefPtr<CefBrowser> BrowserController::GetActiveTabBrowser() const {
   const std::string active_id = store_->State()["activeTabId"].get<std::string>();
   auto it = live_tabs_.find(active_id);
   return it != live_tabs_.end() ? it->second.browser : nullptr;
+}
+
+void BrowserController::OpenLocalFile(const std::string& path) const {
+  if (path.empty()) return;
+#if defined(_WIN32)
+  const int wlen = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0);
+  if (wlen > 0) {
+    std::wstring wpath(static_cast<size_t>(wlen), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, wpath.data(), wlen);
+    ShellExecuteW(nullptr, L"open", wpath.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+  }
+#else
+  pid_t pid = fork();
+  if (pid == 0) {
+    execlp("xdg-open", "xdg-open", path.c_str(), nullptr);
+    _exit(1);
+  }
+#endif
 }
 
 void BrowserController::RunCustomFind(CefRefPtr<CefBrowser> browser,
@@ -900,10 +1220,28 @@ bool BrowserController::OnQuery(CefRefPtr<CefBrowser> /*browser*/,
       callback->Success(BuildSnapshot().dump());
       return true;
     }
+    if (method == "createSpace") {
+      CreateSpace(args.value("name", "Space"),
+                  args.value("color", "#8f7ef7"),
+                  args.value("icon", "compass"));
+      callback->Success("ok");
+      return true;
+    }
+    if (method == "switchSpace") {
+      SwitchSpace(args.at("spaceId"));
+      callback->Success("ok");
+      return true;
+    }
+    if (method == "deleteSpace") {
+      DeleteSpace(args.at("spaceId"));
+      callback->Success("ok");
+      return true;
+    }
     if (method == "createTab") {
       CreateTab(args.value("url", "zenith://newtab"),
                 args.value("folderId", ""),
-                args.value("isPinned", false));
+                args.value("isPinned", false),
+                args.value("spaceId", ""));
       callback->Success("ok");
       return true;
     }
@@ -982,11 +1320,32 @@ bool BrowserController::OnQuery(CefRefPtr<CefBrowser> /*browser*/,
       callback->Success("ok");
       return true;
     }
+    if (method == "setSplitTab") {
+      SetSplitTab(args.value("tabId", ""));
+      callback->Success("ok");
+      return true;
+    }
+    if (method == "openPeek") {
+      OpenPeek(args.at("url"));
+      callback->Success("ok");
+      return true;
+    }
+    if (method == "closePeek") {
+      ClosePeek();
+      callback->Success("ok");
+      return true;
+    }
+    if (method == "promotePeekToTab") {
+      PromotePeekToTab();
+      callback->Success("ok");
+      return true;
+    }
     if (method == "createFolder") {
       store_->State()["folders"].push_back({
           {"id", NextId("folder")},
           {"name", args.value("name", "Folder")},
           {"color", args.value("color", "#8f7ef7")},
+          {"spaceId", store_->State().value("activeSpaceId", "space-personal")},
           {"isCollapsed", false},
       });
       store_->Save();
@@ -1131,6 +1490,11 @@ bool BrowserController::OnQuery(CefRefPtr<CefBrowser> /*browser*/,
       store_->State()["bangs"] = args.at("bangs");
       store_->Save();
       PushStateToShell();
+      callback->Success("ok");
+      return true;
+    }
+    if (method == "openDownloadFile") {
+      OpenLocalFile(args.value("savePath", ""));
       callback->Success("ok");
       return true;
     }

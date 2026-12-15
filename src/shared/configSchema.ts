@@ -26,6 +26,12 @@ export const CONFIG_SCHEMA: ConfigEntryMeta[] = [
     description: 'Use transparent/vibrancy window shell borders inspired by Zen Browser.',
   },
   {
+    key: 'browser.ui.spaceAccentGlow',
+    type: 'boolean',
+    defaultValue: true,
+    description: 'Tint the Compass/Zen sidebar border with the active Space color.',
+  },
+  {
     key: 'browser.ui.sidebarWidth',
     type: 'number',
     defaultValue: 256,
@@ -109,6 +115,7 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   openDownloads: 'Mod+J',
   openConfig: 'Mod+,',
   reloadTab: 'Mod+R',
+  toggleSplitView: 'Mod+Shift+S',
 };
 
 export const DEFAULT_BANGS: SearchShortcut[] = [

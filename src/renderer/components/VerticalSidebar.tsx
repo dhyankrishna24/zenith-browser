@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
+  Columns2,
   Download,
   FolderPlus,
   Globe,
@@ -17,16 +18,23 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import type { TabFolder, TabItem } from '@shared/types';
+import type { SpaceItem, TabFolder, TabItem } from '@shared/types';
 
 interface VerticalSidebarProps {
+  spaces: SpaceItem[];
+  activeSpaceId: string;
   tabs: TabItem[];
   folders: TabFolder[];
   activeTabId: string | null;
+  splitTabId: string | null;
   collapsed: boolean;
   expandedWidth: number;
   hoverPreviewEnabled: boolean;
+  spaceAccentGlow: boolean;
+  onSelectSpace: (spaceId: string) => void;
+  onCreateSpace: (name: string, color: string) => void;
   onSelectTab: (tabId: string) => void;
+  onSplitTab: (tabId: string) => void;
   onCloseTab: (tabId: string) => void;
   onNewTab: () => void;
   onTogglePin: (tabId: string) => void;
@@ -44,13 +52,20 @@ interface VerticalSidebarProps {
 }
 
 export const VerticalSidebar: React.FC<VerticalSidebarProps> = ({
+  spaces,
+  activeSpaceId,
   tabs,
   folders,
   activeTabId,
+  splitTabId,
   collapsed,
   expandedWidth,
   hoverPreviewEnabled,
+  spaceAccentGlow,
+  onSelectSpace,
+  onCreateSpace,
   onSelectTab,
+  onSplitTab,
   onCloseTab,
   onNewTab,
   onTogglePin,
@@ -69,9 +84,15 @@ export const VerticalSidebar: React.FC<VerticalSidebarProps> = ({
   const [hoveredTab, setHoveredTab] = useState<{ tab: TabItem; top: number } | null>(null);
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [folderName, setFolderName] = useState('');
+  const [creatingSpace, setCreatingSpace] = useState(false);
+  const [spaceName, setSpaceName] = useState('');
 
-  const pinnedTabs = tabs.filter((t) => t.isPinned);
-  const unpinnedTabs = tabs.filter((t) => !t.isPinned);
+  const activeSpace = spaces.find((s) => s.id === activeSpaceId) ?? spaces[0];
+  const spaceTabs = tabs.filter((t) => (t.spaceId || 'space-personal') === activeSpaceId);
+  const spaceFolders = folders.filter((f) => (f.spaceId || 'space-personal') === activeSpaceId);
+
+  const pinnedTabs = spaceTabs.filter((t) => t.isPinned);
+  const unpinnedTabs = spaceTabs.filter((t) => !t.isPinned);
   const rootTabs = unpinnedTabs.filter((t) => !t.folderId);
 
   const width = collapsed ? 58 : expandedWidth;
@@ -89,10 +110,12 @@ export const VerticalSidebar: React.FC<VerticalSidebarProps> = ({
 
   const renderTabRow = (tab: TabItem) => {
     const isActive = tab.id === activeTabId;
+    const isSplit = tab.id === splitTabId;
     return (
       <div
         key={tab.id}
         className={`tab-row ${isActive ? 'active' : ''} ${tab.isUnloaded ? 'unloaded' : ''}`}
+        style={isSplit ? { borderColor: 'rgba(93, 211, 158, 0.55)' } : undefined}
         onClick={() => onSelectTab(tab.id)}
         onMouseEnter={(e) => {
           if (!hoverPreviewEnabled) return;
@@ -119,6 +142,19 @@ export const VerticalSidebar: React.FC<VerticalSidebarProps> = ({
         )}
         {!collapsed && (
           <div className="tab-actions">
+            {!isActive && (
+              <button
+                className={`icon-btn ${isSplit ? 'active' : ''}`}
+                style={{ padding: 2 }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSplitTab(tab.id);
+                }}
+                title={isSplit ? 'Close Split View' : 'Open in Split View'}
+              >
+                <Columns2 size={12} />
+              </button>
+            )}
             {!tab.isUnloaded && !isActive && (
               <button
                 className="icon-btn"
@@ -143,7 +179,7 @@ export const VerticalSidebar: React.FC<VerticalSidebarProps> = ({
             >
               <Pin size={12} />
             </button>
-            {folders.length > 0 && (
+            {spaceFolders.length > 0 && (
               <select
                 aria-label="Move to folder"
                 value={tab.folderId ?? ''}
@@ -153,7 +189,7 @@ export const VerticalSidebar: React.FC<VerticalSidebarProps> = ({
                 title="Move tab to folder"
               >
                 <option value="">No folder</option>
-                {folders.map((f) => (
+                {spaceFolders.map((f) => (
                   <option key={f.id} value={f.id}>
                     {f.name}
                   </option>
@@ -178,7 +214,72 @@ export const VerticalSidebar: React.FC<VerticalSidebarProps> = ({
   };
 
   return (
-    <aside className="sidebar no-drag" style={{ width }}>
+    <aside
+      className="sidebar no-drag"
+      style={{
+        width,
+        borderRightColor:
+          spaceAccentGlow && activeSpace ? `${activeSpace.color}55` : undefined,
+      }}
+    >
+      {!collapsed && (
+        <div className="space-rail">
+          {spaces.map((sp) => (
+            <button
+              key={sp.id}
+              className={`space-pill ${sp.id === activeSpaceId ? 'active' : ''}`}
+              style={{ '--space-accent': sp.color } as React.CSSProperties}
+              onClick={() => onSelectSpace(sp.id)}
+              title={`Space: ${sp.name}`}
+            >
+              <span
+                style={{
+                  width: 7,
+                  height: 7,
+                  borderRadius: 99,
+                  background: sp.color,
+                }}
+              />
+              {sp.name}
+            </button>
+          ))}
+          <button
+            className="icon-btn"
+            style={{ padding: '2px 5px' }}
+            onClick={() => setCreatingSpace((v) => !v)}
+            title="New Space"
+          >
+            <Plus size={12} />
+          </button>
+        </div>
+      )}
+
+      {!collapsed && creatingSpace && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (spaceName.trim()) {
+              onCreateSpace(spaceName.trim(), '#5dd39e');
+              setSpaceName('');
+              setCreatingSpace(false);
+            }
+          }}
+          style={{ display: 'flex', gap: 4 }}
+        >
+          <input
+            type="text"
+            value={spaceName}
+            onChange={(e) => setSpaceName(e.target.value)}
+            placeholder="Space name..."
+            autoFocus
+            style={{ flex: 1, fontSize: 12 }}
+          />
+          <button className="icon-btn active" type="submit">
+            Add
+          </button>
+        </form>
+      )}
+
       <div className="sidebar-top-actions">
         <button className="icon-btn" onClick={onNewTab} title="New Tab">
           <Plus size={15} />
@@ -254,7 +355,7 @@ export const VerticalSidebar: React.FC<VerticalSidebarProps> = ({
       )}
 
       <div className="tab-scroll">
-        {folders.map((folder) => {
+        {spaceFolders.map((folder) => {
           const folderTabs = unpinnedTabs.filter((t) => t.folderId === folder.id);
           return (
             <div key={folder.id}>

@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Code2,
+  Columns2,
   Cpu,
   EyeOff,
   Minus,
@@ -23,6 +24,7 @@ interface TopBarProps {
   collapsed: boolean;
   adblockEnabled: boolean;
   zapperActive: boolean;
+  splitActive: boolean;
   responsivePreset: ResponsivePreset;
   perf: PerfMetrics;
   onBack: () => void;
@@ -31,6 +33,7 @@ interface TopBarProps {
   onFocusCommandBar: () => void;
   onToggleAdblock: () => void;
   onToggleZapper: () => void;
+  onClearSplit: () => void;
   onToggleDevTools: () => void;
   onToggleTopBar: () => void;
   onCycleResponsive: () => void;
@@ -42,6 +45,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   collapsed,
   adblockEnabled,
   zapperActive,
+  splitActive,
   responsivePreset,
   perf,
   onBack,
@@ -50,6 +54,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onFocusCommandBar,
   onToggleAdblock,
   onToggleZapper,
+  onClearSplit,
   onToggleDevTools,
   onToggleTopBar,
   onCycleResponsive,
@@ -104,10 +109,19 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       <div className="no-drag" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-        <span className="perf-pill" title="Active tab & total RAM">
+        <span className="perf-pill" title="Browser memory & loaded tabs">
           <Cpu size={11} style={{ verticalAlign: 'middle', marginRight: 4 }} />
-          {perf.activeTabMemoryMb}MB / {perf.totalMemoryMb}MB
+          {perf.totalMemoryMb}MB • {perf.loadedTabs} live
         </span>
+        {splitActive && (
+          <button
+            className="icon-btn active"
+            onClick={onClearSplit}
+            title="Exit Split View"
+          >
+            <Columns2 size={14} />
+          </button>
+        )}
         <button
           className={`icon-btn ${responsivePreset !== 'desktop' ? 'active' : ''}`}
           onClick={onCycleResponsive}

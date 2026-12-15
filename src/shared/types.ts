@@ -4,11 +4,19 @@ export type NewTabMode = 'page' | 'floating';
 
 export type ResponsivePreset = 'desktop' | 'tablet' | 'mobile' | 'custom';
 
+export interface SpaceItem {
+  id: string;
+  name: string;
+  color: string;
+  icon: string;
+}
+
 export interface TabItem {
   id: string;
   title: string;
   url: string;
   favicon?: string;
+  spaceId: string;
   isPinned: boolean;
   folderId: string | null;
   isUnloaded: boolean;
@@ -25,6 +33,7 @@ export interface TabFolder {
   id: string;
   name: string;
   color: string;
+  spaceId: string;
   isCollapsed: boolean;
 }
 
@@ -68,7 +77,8 @@ export type HotkeyAction =
   | 'tabSearch'
   | 'openDownloads'
   | 'openConfig'
-  | 'reloadTab';
+  | 'reloadTab'
+  | 'toggleSplitView';
 
 export type ShortcutMap = Record<HotkeyAction, string>;
 
@@ -108,9 +118,13 @@ export interface FindStatus {
 }
 
 export interface BrowserStateSnapshot {
+  spaces: SpaceItem[];
+  activeSpaceId: string;
   tabs: TabItem[];
   folders: TabFolder[];
   activeTabId: string | null;
+  splitTabId: string | null;
+  peekUrl: string | null;
   downloads: DownloadItem[];
   extensions: ExtensionInfo[];
   config: ConfigMap;

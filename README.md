@@ -12,7 +12,7 @@ A fast, snappy, **zero-Electron** Chromium-powered desktop browser written in **
   - Filters network requests directly on CEF's IO thread (`OnBeforeResourceLoad`) and injects cosmetic CSS, scriptlets, and Spotify Web Player ad shields in `OnLoadEnd`, with FlatBuffers cache persistence (`adblock-engine.dat`).
 - **UI & PDF Viewer (`src/renderer/`)**:
   - Compiled at build time by Vite into static HTML/CSS/JS bundles (no Node.js runtime shipped).
-  - Vertical tabs, pinned tiles, collapsible folders, tab hover previews, collapsible top bar, switchable New Tab / Floating Command Bar (`@YouTube`, `@Wikipedia`, `@Tabs`, etc.), Firefox-style Better Find (`Aa`, `\b`, `.*`, `All`), Element Zapper, Responsive Viewport presets, `zenith://config`, and Obsidian-themed PDF.js viewer (`Auto`, `Light`, `Dark (Obsidian)`, `Sepia`).
+  - Compass-inspired **Spaces** (Personal / Work / Media + custom spaces), side-by-side **Split View**, **Peek** link previews, vertical tabs, pinned tiles, collapsible folders, CDP-captured live tab hover previews, collapsible top bar, switchable New Tab / Floating Command Bar (`@YouTube`, `@Wikipedia`, `@Tabs`, etc.), Firefox-style Better Find (`Aa`, `\b`, `.*`, `All`), Element Zapper, Responsive Viewport presets, `zenith://config`, and Obsidian-themed PDF.js viewer (`Auto`, `Light`, `Dark (Obsidian)`, `Sepia`).
 
 ## GitHub Actions Pipeline
 

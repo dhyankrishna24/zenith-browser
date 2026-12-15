@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { ExternalLink, X } from 'lucide-react';
 import type {
   BrowserStateSnapshot,
   FindOptions,
@@ -34,7 +35,7 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Sync overlay visibility so native WebContentsView never covers floating modals
+  // Sync overlay visibility so native CEF views never cover floating modals
   useEffect(() => {
     const anyOverlay = commandOpen || drawer !== 'none';
     void window.zenith.setOverlayActive(anyOverlay);
@@ -86,7 +87,11 @@ export const App: React.FC = () => {
           setCommandOpen(true);
           break;
         case 'closeTab':
-          if (state.activeTabId) void window.zenith.closeTab(state.activeTabId);
+          if (state.peekUrl) {
+            void window.zenith.closePeek();
+          } else if (state.activeTabId) {
+            void window.zenith.closeTab(state.activeTabId);
+          }
           break;
         case 'reopenTab':
           void window.zenith.reopenClosedTab();
@@ -118,6 +123,17 @@ export const App: React.FC = () => {
         case 'reloadTab':
           void window.zenith.reload();
           break;
+        case 'toggleSplitView': {
+          if (state.splitTabId) {
+            void window.zenith.setSplitTab('');
+          } else {
+            const candidate = state.tabs.find(
+              (t) => t.spaceId === state.activeSpaceId && t.id !== state.activeTabId,
+            );
+            if (candidate) void window.zenith.setSplitTab(candidate.id);
+          }
+          break;
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -142,6 +158,7 @@ export const App: React.FC = () => {
         collapsed={state.topBarCollapsed}
         adblockEnabled={Boolean(state.config['browser.adblock.enabled'])}
         zapperActive={state.zapperActive}
+        splitActive={Boolean(state.splitTabId)}
         responsivePreset={state.responsivePreset}
         perf={state.perf}
         onBack={() => void window.zenith.goBack()}
@@ -158,6 +175,7 @@ export const App: React.FC = () => {
           )
         }
         onToggleZapper={() => void window.zenith.toggleZapper()}
+        onClearSplit={() => void window.zenith.setSplitTab('')}
         onToggleDevTools={() => void window.zenith.toggleDevTools()}
         onToggleTopBar={() => void window.zenith.setTopBarCollapsed(!state.topBarCollapsed)}
         onCycleResponsive={() => {
@@ -172,13 +190,20 @@ export const App: React.FC = () => {
 
       <div className="workspace">
         <VerticalSidebar
+          spaces={state.spaces}
+          activeSpaceId={state.activeSpaceId}
           tabs={state.tabs}
           folders={state.folders}
           activeTabId={state.activeTabId}
+          splitTabId={state.splitTabId}
           collapsed={state.sidebarCollapsed}
           expandedWidth={expandedWidth}
           hoverPreviewEnabled={Boolean(state.config['browser.tabs.hoverPreview'])}
+          spaceAccentGlow={Boolean(state.config['browser.ui.spaceAccentGlow'])}
+          onSelectSpace={(id) => void window.zenith.switchSpace(id)}
+          onCreateSpace={(name, color) => void window.zenith.createSpace(name, color)}
           onSelectTab={(id) => void window.zenith.switchTab(id)}
+          onSplitTab={(id) => void window.zenith.setSplitTab(id)}
           onCloseTab={(id) => void window.zenith.closeTab(id)}
           onNewTab={openNewTab}
           onTogglePin={(id) => void window.zenith.togglePinTab(id)}
@@ -229,6 +254,26 @@ export const App: React.FC = () => {
         </main>
       </div>
 
+      {state.peekUrl && (
+        <div className="peek-header no-drag">
+          <span style={{ fontSize: 12, color: 'var(--text-muted)', maxWidth: 360, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            Peek: {state.peekUrl}
+          </span>
+          <button
+            className="icon-btn active"
+            onClick={() => void window.zenith.promotePeekToTab()}
+          >
+            <ExternalLink size={13} /> Open as Tab
+          </button>
+          <button
+            className="icon-btn"
+            onClick={() => void window.zenith.closePeek()}
+          >
+            <X size={13} /> Close
+          </button>
+        </div>
+      )}
+
       <CommandBarModal
         open={commandOpen}
         initialQuery={commandSeed}
@@ -244,6 +289,7 @@ export const App: React.FC = () => {
             void window.zenith.navigate(url);
           }
         }}
+        onPeek={(url) => void window.zenith.openPeek(url)}
         onSwitchTab={(tabId) => void window.zenith.switchTab(tabId)}
       />
 

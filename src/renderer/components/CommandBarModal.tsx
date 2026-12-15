@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Command, Globe, Search } from 'lucide-react';
+import { Command, Eye, Globe, Search } from 'lucide-react';
 import { resolveCommandInput } from '@shared/configSchema';
 import type { SearchShortcut, TabItem } from '@shared/types';
 
@@ -12,6 +12,7 @@ interface CommandBarModalProps {
   httpsOnly: boolean;
   onClose: () => void;
   onNavigate: (url: string) => void;
+  onPeek: (url: string) => void;
   onSwitchTab: (tabId: string) => void;
 }
 
@@ -24,6 +25,7 @@ export const CommandBarModal: React.FC<CommandBarModalProps> = ({
   httpsOnly,
   onClose,
   onNavigate,
+  onPeek,
   onSwitchTab,
 }) => {
   const [query, setQuery] = useState(initialQuery);
@@ -47,6 +49,7 @@ export const CommandBarModal: React.FC<CommandBarModalProps> = ({
         id: t.id,
         label: t.title || t.url,
         meta: t.url,
+        peekUrl: undefined as string | undefined,
         action: () => onSwitchTab(t.id),
       }));
     }
@@ -67,6 +70,7 @@ export const CommandBarModal: React.FC<CommandBarModalProps> = ({
           id: b.bang,
           label: `${b.bang} — ${b.label}`,
           meta: b.meta,
+          peekUrl: undefined as string | undefined,
           action: () => setQuery(`${b.bang} `),
         }));
       }
@@ -77,7 +81,8 @@ export const CommandBarModal: React.FC<CommandBarModalProps> = ({
         {
           id: 'go',
           label: resolution.label ? `${resolution.label}: ${query}` : resolution.url,
-          meta: 'Enter to open',
+          meta: 'Enter to open • Shift+Enter to Peek',
+          peekUrl: resolution.url,
           action: () => onNavigate(resolution.url),
         },
       ];
@@ -88,6 +93,7 @@ export const CommandBarModal: React.FC<CommandBarModalProps> = ({
         id: 'internal',
         label: `Open ${resolution.rawUrl}`,
         meta: 'Internal Zenith Page',
+        peekUrl: undefined as string | undefined,
         action: () => onNavigate(resolution.rawUrl),
       },
     ];
@@ -95,7 +101,12 @@ export const CommandBarModal: React.FC<CommandBarModalProps> = ({
 
   if (!open) return null;
 
-  const submit = () => {
+  const submit = (peekMode = false) => {
+    if (peekMode && resolution.kind === 'navigate') {
+      onPeek(resolution.url);
+      onClose();
+      return;
+    }
     const picked = suggestions[selectedIdx];
     if (picked) {
       picked.action();
@@ -136,7 +147,7 @@ export const CommandBarModal: React.FC<CommandBarModalProps> = ({
                 setSelectedIdx((i) => Math.max(0, i - 1));
               } else if (e.key === 'Enter') {
                 e.preventDefault();
-                submit();
+                submit(e.shiftKey);
               }
             }}
           />
@@ -156,7 +167,23 @@ export const CommandBarModal: React.FC<CommandBarModalProps> = ({
                 {resolution.kind === 'tabs' ? <Globe size={14} /> : <Search size={14} />}
                 <span>{item.label}</span>
               </span>
-              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{item.meta}</span>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{item.meta}</span>
+                {item.peekUrl && (
+                  <button
+                    className="icon-btn"
+                    style={{ padding: '2px 6px' }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onPeek(item.peekUrl!);
+                      onClose();
+                    }}
+                    title="Compass Peek Preview"
+                  >
+                    <Eye size={13} />
+                  </button>
+                )}
+              </span>
             </div>
           ))}
         </div>
