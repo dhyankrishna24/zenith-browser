@@ -89,7 +89,7 @@ elseif(OS_WINDOWS)
     libcef_dll_wrapper
     "${ZENITH_ADBLOCK_LIB}"
     ${CEF_STANDARD_LIBS}
-    ws2_32 userenv bcrypt ntdll advapi32 shell32
+    ws2_32 userenv bcrypt ntdll advapi32 shell32 synchronization
   )
   set(ZENITH_OUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>")
   if(NOT CMAKE_CONFIGURATION_TYPES)
