@@ -25,12 +25,11 @@ include(cef_variables)
 # Build CEF C++ wrapper
 add_subdirectory(${CEF_LIBCEF_DLL_WRAPPER_PATH} libcef_dll_wrapper)
 
-# Header-only JSON library
+# Header-only JSON library (single-include archive with include/nlohmann/json.hpp)
 include(FetchContent)
 FetchContent_Declare(
   nlohmann_json
-  URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.hpp
-  DOWNLOAD_NO_EXTRACT TRUE
+  URL https://github.com/nlohmann/json/releases/download/v3.11.3/include.zip
 )
 FetchContent_MakeAvailable(nlohmann_json)
 
@@ -55,7 +54,7 @@ if(OS_LINUX)
   target_include_directories(zenith PRIVATE
     ${CEF_ROOT}
     ${CMAKE_CURRENT_SOURCE_DIR}/../../native/adblock-ffi/include
-    ${nlohmann_json_SOURCE_DIR}
+    ${nlohmann_json_SOURCE_DIR}/include
   )
   target_link_libraries(zenith PRIVATE
     libcef_lib
@@ -82,7 +81,7 @@ elseif(OS_WINDOWS)
   target_include_directories(zenith PRIVATE
     ${CEF_ROOT}
     ${CMAKE_CURRENT_SOURCE_DIR}/../../native/adblock-ffi/include
-    ${nlohmann_json_SOURCE_DIR}
+    ${nlohmann_json_SOURCE_DIR}/include
   )
   target_link_libraries(zenith PRIVATE
     libcef_lib
@@ -108,7 +107,7 @@ elseif(OS_MACOSX)
   target_include_directories(zenith PRIVATE
     ${CEF_ROOT}
     ${CMAKE_CURRENT_SOURCE_DIR}/../../native/adblock-ffi/include
-    ${nlohmann_json_SOURCE_DIR}
+    ${nlohmann_json_SOURCE_DIR}/include
   )
   target_link_libraries(zenith PRIVATE
     libcef_dll_wrapper
